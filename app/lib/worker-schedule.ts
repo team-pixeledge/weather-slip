@@ -21,3 +21,16 @@ export function idleDelayMs(nextDueAt: Date | null, now = new Date()): number {
   const wait = nextDueAt.getTime() - now.getTime();
   return Math.min(MAX_IDLE_MS, Math.max(MIN_IDLE_MS, wait));
 }
+
+/** First retry after a failed round; doubles each time (1, 2, 4 … min). */
+export const FAILURE_BASE_MS = 60_000;
+
+/**
+ * Sleep after `failures` consecutive failed rounds. Backs off up to
+ * MAX_IDLE_MS so an unreachable database isn't hit (and reported) every
+ * minute for hours.
+ */
+export function failureDelayMs(failures: number): number {
+  const n = Math.max(1, failures);
+  return Math.min(MAX_IDLE_MS, FAILURE_BASE_MS * 2 ** Math.min(n - 1, 20));
+}

@@ -503,6 +503,12 @@ cutover is done (`vercel.json` disables Vercel builds of `prod`).
   Sentry's default "high priority issue" email + "Email on any new or
   regressed issue" (workflow API — the old `/rules/` endpoint 404s).
   The existing SMTP operator alerts (`alerts.server.ts`) still run alongside.
+  **Quota cap** (`sentry-budget.ts`): the free plan (5k errors/month, shared
+  with SPM) has no per-key rate limit, and a Neon outage in Nov 2026 used up
+  the month in days. `beforeSend` sends the same error (digits ignored) at
+  most once an hour (repeats → `repeatsNotSent`), and at most 20/hour and
+  60/day per process — it covers every event, unhandled rejections too. The worker backs off 1 → 30 min on
+  consecutive failed rounds (`failureDelayMs`).
 - **Logs**: `app/lib/logger.server.ts` (pino, JSON to stdout) in the worker
   and queue runner; the rest still uses `console.*`. Never log names,
   addresses, phones or emails.

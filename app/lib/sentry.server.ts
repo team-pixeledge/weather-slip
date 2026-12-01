@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/node";
+import { errorFingerprint, SentryBudget } from "./sentry-budget";
 
 // Error tracking (sentry.io, org thepixeledge, project weather-slip). On only
 // where SENTRY_DSN is set — AWS production; Vercel staging and local dev
@@ -9,6 +10,7 @@ import * as Sentry from "@sentry/node";
 // user data. Order IDs and the shop domain are fine.
 
 let started = false;
+const budget = new SentryBudget();
 
 export function initSentry(component: "web" | "worker"): void {
   const dsn = process.env.SENTRY_DSN;
@@ -25,7 +27,14 @@ export function initSentry(component: "web" | "worker"): void {
     // A browser that navigates away mid-render breaks the response stream;
     // nothing failed on our side (React's onShellReady → pipe). Not an error.
     ignoreErrors: ["The destination stream errored while writing data"],
-    beforeSend(event) {
+    beforeSend(event, hint) {
+      // Free-plan quota guard for every event, including Node's unhandled
+      // rejections that don't go through captureError. Repeats and floods
+      // stay in the logs only.
+      const original = hint.originalException ?? event.message ?? "unknown error";
+      const decision = budget.decide(errorFingerprint(toError(original)));
+      if (!decision.send) return null;
+      if (decision.repeats) event.extra = { ...event.extra, repeatsNotSent: decision.repeats };
       if (event.request) {
         delete event.request.data;
         delete event.request.cookies;
@@ -73,7 +82,10 @@ export function errorMessage(err: unknown): string {
   return toError(err).message;
 }
 
-/** Report an error with optional non-personal context (ids, paths, reasons). */
+/**
+ * Report an error with optional non-personal context (ids, paths, reasons).
+ * Rate-limited per process in beforeSend — see sentry-budget.ts.
+ */
 export function captureError(err: unknown, context?: Record<string, string | number | undefined>): void {
   if (!started) return;
   const extra = { ...context, ...(err instanceof Response ? { httpStatus: err.status } : {}) };

@@ -13,7 +13,7 @@ import { nextDueAt } from "../app/lib/jobs.server";
 import { log } from "../app/lib/logger.server";
 import { drainQueue, runMaintenance } from "../app/lib/queue-runner.server";
 import { captureError, errorMessage, flushSentry, initSentry } from "../app/lib/sentry.server";
-import { idleDelayMs, MAX_IDLE_MS, PRUNE_EVERY_MS } from "../app/lib/worker-schedule";
+import { failureDelayMs, idleDelayMs, MAX_IDLE_MS, PRUNE_EVERY_MS } from "../app/lib/worker-schedule";
 
 initSentry("worker");
 
@@ -40,6 +40,7 @@ function sleep(ms: number): Promise<void> {
 
 async function main() {
   let lastPrune = 0;
+  let failures = 0; // consecutive failed rounds, e.g. while the database is unreachable
   log.info("worker started");
   while (!stopping) {
     try {
@@ -58,15 +59,17 @@ async function main() {
     let delay = MAX_IDLE_MS;
     try {
       const r = await drainQueue({ budgetMs: 30_000 });
+      failures = 0;
       if (r.processed || r.failed) {
         log.info(r, "worker drained");
         continue; // there may be more; check again straight away
       }
       delay = idleDelayMs(await nextDueAt());
     } catch (err) {
-      log.error({ err: errorMessage(err) }, "worker drain failed");
+      failures++;
+      log.error({ err: errorMessage(err), failures }, "worker drain failed");
       captureError(err, { where: "drain" });
-      delay = 60_000;
+      delay = failureDelayMs(failures);
     }
 
     // Release the connections so the idle database isn't held open.
