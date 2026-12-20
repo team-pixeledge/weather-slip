@@ -11,6 +11,8 @@ import { syncPlan } from "./lib/billing.server";
 import { captureError } from "./lib/sentry.server";
 
 const shopify = shopifyApp({
+  // Stay on Polaris 1.x; must match AppProvider's polarisUrl in routes/app.tsx.
+  polarisUrl: "https://cdn.shopify.com/shopifycloud/polaris-1.js",
   apiKey: process.env.SHOPIFY_API_KEY,
   apiSecretKey: process.env.SHOPIFY_API_SECRET || "",
   apiVersion: ApiVersion.October26,
